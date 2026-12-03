@@ -11,6 +11,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Compare two files with `=`: press it on a file in the Files or Changes tab to mark it (`⇄`),
   then on another file to open both in the diff viewer. Also in the Files context menu.
+- `::` (`:` twice) opens **Cherry-pick commits…** from any tab.
+
+### Changed
+
+- Cherry-pick commits: `Enter` continues (was `Ctrl+S`). A pasted list keeps its line breaks:
+  an `Enter` that arrives together with other keys is a line break, not a confirmation.
+  `Shift+Enter` or `Ctrl+J` add a line by hand.
 
 ## [0.3.4] - 2026-11-26
 

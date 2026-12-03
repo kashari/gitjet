@@ -156,9 +156,10 @@ Press `v` or `Space` to mark the selected commit; the selection moves to the nex
    resolve them and continue or abort.
 
 To bring in commits you only have the hashes of, open the palette (`:`) and choose
-**Cherry-pick commits…**:
+**Cherry-pick commits…** (shortcut: `:` `:` from any tab, that is `:` twice):
 
-1. Paste the hashes, in any order, separated by spaces, commas or new lines. Press `Ctrl+S`.
+1. Paste the hashes, in any order, separated by spaces, commas or new lines. Press `Enter`.
+   A pasted list keeps its line breaks; `Shift+Enter` or `Ctrl+J` adds a line by hand.
 2. gitjet checks all of them. If any is unknown or ambiguous it lists them and changes nothing.
 3. It shows the commits in the order they will be applied (oldest first), with the ones your
    branch already contains marked as skipped. `y` runs it.

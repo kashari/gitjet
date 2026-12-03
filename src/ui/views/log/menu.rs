@@ -558,37 +558,40 @@ fn resolve_all(ctx: &Ctx, text: &str) -> Result<Vec<Commit>, String> {
 /// Palette: cherry-pick a pasted list of commits onto the current branch. The list is checked
 /// in the background, shown for confirmation, then applied oldest first.
 pub fn cherry_pick_prompt(_ctx: &Ctx) -> Action {
-    Action::popup(TextAreaPopup::new(
-        "Cherry-pick commits: paste hashes (any order), Ctrl+S to continue",
-        "",
-        |text, _ctx| {
-            let revs = pick::parse_revs(&text);
-            if revs.is_empty() {
-                return Action::Error("No commits given".into());
-            }
-            // The plan travels from the background job to the confirmation on the UI thread.
-            let slot: Arc<Mutex<Option<pick::PickPlan>>> = Arc::default();
-            let out = slot.clone();
-            Action::Spawn(Task {
-                label: "Checking commits".into(),
-                job: Box::new(move |repo| {
-                    let plan = pick::plan(repo, &revs, None, false)?;
-                    *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(plan);
-                    Ok(String::new())
-                }),
-                silent: false,
-                report: false,
-                then: Some(Box::new(move |result| {
-                    let plan = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-                    match (result, plan) {
-                        (Ok(_), Some(plan)) => confirm_pick(plan),
-                        (Err(e), _) => Action::Error(format!("{e:#}")),
-                        _ => Action::None,
-                    }
-                })),
-            })
-        },
-    ))
+    Action::popup(
+        TextAreaPopup::new(
+            "Cherry-pick commits: paste hashes (any order), Enter to continue",
+            "",
+            |text, _ctx| {
+                let revs = pick::parse_revs(&text);
+                if revs.is_empty() {
+                    return Action::Error("No commits given".into());
+                }
+                // The plan travels from the background job to the confirmation on the UI thread.
+                let slot: Arc<Mutex<Option<pick::PickPlan>>> = Arc::default();
+                let out = slot.clone();
+                Action::Spawn(Task {
+                    label: "Checking commits".into(),
+                    job: Box::new(move |repo| {
+                        let plan = pick::plan(repo, &revs, None, false)?;
+                        *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(plan);
+                        Ok(String::new())
+                    }),
+                    silent: false,
+                    report: false,
+                    then: Some(Box::new(move |result| {
+                        let plan = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        match (result, plan) {
+                            (Ok(_), Some(plan)) => confirm_pick(plan),
+                            (Err(e), _) => Action::Error(format!("{e:#}")),
+                            _ => Action::None,
+                        }
+                    })),
+                })
+            },
+        )
+        .enter_submits(),
+    )
 }
 
 fn confirm_pick(plan: pick::PickPlan) -> Action {

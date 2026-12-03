@@ -35,6 +35,7 @@ the field). While a dialog or fullscreen view is open, it receives all keys inst
 | `1` to `9` | Switch to tab 1 (Changes) to 9 (Repository) |
 | `[` / `]` | Previous / next tab |
 | `:` or `` Alt+` `` | Action palette (search all actions) |
+| `:` `:` | Cherry-pick commits: paste hashes, `Enter` to continue |
 | `?` | Keys of the current tab, global keys and the config file path |
 | `,` or `F3` (also `Ctrl+F`) | Find in files (see [Search](search.md)) |
 | `;` or `F2` (also `Ctrl+N`, `Ctrl+P`) | Go to file or class |

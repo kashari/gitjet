@@ -766,8 +766,12 @@ impl App {
                 )
             }))
             .collect();
-        self.popups
-            .push(Box::new(MenuPopup::new("Actions", items).filterable()));
+        // `::` opens the cherry-pick dialog.
+        self.popups.push(Box::new(
+            MenuPopup::new("Actions", items)
+                .filterable()
+                .second_key(':', "Cherry-pick commits…"),
+        ));
     }
 
     // ----- drawing -------------------------------------------------------------------------

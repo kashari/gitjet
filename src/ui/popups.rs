@@ -202,13 +202,25 @@ impl Popup for InputPopup {
     }
 }
 
-/// Multi-line text editor dialog. Ctrl+S (or Alt+Enter) submits, Esc cancels.
+/// Multi-line text editor dialog. Ctrl+S (or Alt+Enter) submits, Esc cancels. With
+/// [`enter_submits`](TextAreaPopup::enter_submits), Enter submits too.
 pub struct TextAreaPopup {
     title: String,
     area: TextArea,
     on_submit: Option<OnText>,
     subject_limit: Option<usize>,
+    enter_submits: bool,
+    /// When the previous key arrived
+    last_key: Option<std::time::Instant>,
+    /// An Enter that submits unless more keys follow at once (then it was part of a paste).
+    /// Holds a busy marker so the event loop checks back quickly.
+    pending_enter: Option<(std::time::Instant, super::bg::Busy)>,
 }
+
+/// Keys closer together than this come from a paste, not from typing.
+const PASTE_GAP: std::time::Duration = std::time::Duration::from_millis(15);
+/// How long an Enter waits for more pasted keys before it submits.
+const ENTER_SETTLE: std::time::Duration = std::time::Duration::from_millis(30);
 
 impl TextAreaPopup {
     pub fn new(
@@ -221,6 +233,27 @@ impl TextAreaPopup {
             area: TextArea::new(initial),
             on_submit: Some(Box::new(on_submit)),
             subject_limit: None,
+            enter_submits: false,
+            last_key: None,
+            pending_enter: None,
+        }
+    }
+
+    /// Enter submits (a pasted list keeps its line breaks: an Enter that comes with other keys
+    /// in one burst is a newline). Shift+Enter or Ctrl+J add a line by hand.
+    pub fn enter_submits(mut self) -> Self {
+        self.enter_submits = true;
+        self
+    }
+
+    fn submit(&mut self, ctx: &Ctx) -> Action {
+        let v = self.area.value();
+        if v.trim().is_empty() {
+            return Action::None;
+        }
+        match self.on_submit.take() {
+            Some(cb) => close_then(cb(v, ctx)),
+            None => Action::ClosePopup,
         }
     }
 
@@ -252,10 +285,15 @@ impl Popup for TextAreaPopup {
             }
         };
         self.area.render(f, text, normal, true, Some(&styler));
+        let (submit_key, submit_what) = if self.enter_submits {
+            ("Enter", " continue   ")
+        } else {
+            ("Ctrl+S", " save   ")
+        };
         f.render_widget(
             Line::from(vec![
-                Span::styled("Ctrl+S", t.key()),
-                Span::styled(" save   ", t.dimmed()),
+                Span::styled(submit_key, t.key()),
+                Span::styled(submit_what, t.dimmed()),
                 Span::styled("Esc", t.key()),
                 Span::styled(" cancel", t.dimmed()),
             ]),
@@ -264,28 +302,61 @@ impl Popup for TextAreaPopup {
     }
 
     fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx) -> Action {
+        let now = std::time::Instant::now();
+        let in_burst = self
+            .last_key
+            .is_some_and(|t| now.duration_since(t) < PASTE_GAP);
+        self.last_key = Some(now);
+        // A key right after an Enter: the Enter was a line break of a paste.
+        self.pending_enter = None;
         let submit = (key.code == KeyCode::Char('s')
             && key.modifiers.contains(KeyModifiers::CONTROL))
             || (key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::ALT));
         if submit {
-            let v = self.area.value();
-            if v.trim().is_empty() {
-                return Action::None;
-            }
-            return match self.on_submit.take() {
-                Some(cb) => close_then(cb(v, ctx)),
-                None => Action::ClosePopup,
-            };
+            return self.submit(ctx);
         }
         if key.code == KeyCode::Esc {
             return Action::ClosePopup;
+        }
+        let newline_by_hand = (key.code == KeyCode::Enter
+            && key.modifiers.contains(KeyModifiers::SHIFT))
+            || (key.code == KeyCode::Char('j') && key.modifiers.contains(KeyModifiers::CONTROL));
+        if self.enter_submits && newline_by_hand {
+            self.area
+                .handle_key(&KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            return Action::None;
+        }
+        if self.enter_submits && key.code == KeyCode::Enter && !in_burst {
+            // Typed Enter, or the first line break of a paste: decided in `poll`. The line
+            // break is added now so a paste keeps it.
+            self.area.handle_key(&key);
+            self.pending_enter = Some((now, super::bg::busy()));
+            return Action::None;
         }
         self.area.handle_key(&key);
         Action::None
     }
 
+    fn poll(&mut self, ctx: &Ctx) -> Action {
+        match &self.pending_enter {
+            Some((at, _)) if at.elapsed() >= ENTER_SETTLE => {
+                self.pending_enter = None;
+                self.submit(ctx)
+            }
+            _ => Action::None,
+        }
+    }
+
     fn help(&self) -> Vec<KeyHelp> {
-        vec![("Ctrl+S", "save"), ("Esc", "cancel")]
+        if self.enter_submits {
+            vec![
+                ("Enter", "continue"),
+                ("Shift+Enter or Ctrl+J", "new line"),
+                ("Esc", "cancel"),
+            ]
+        } else {
+            vec![("Ctrl+S", "save"), ("Esc", "cancel")]
+        }
     }
 }
 
@@ -323,6 +394,8 @@ pub struct MenuPopup {
     items: Vec<Option<MenuItem>>,
     sel: usize,
     filter: Option<TextInput>,
+    /// Typed into the empty filter, this character runs the entry with this label (`::`).
+    second_key: Option<(char, String)>,
 }
 
 impl MenuPopup {
@@ -332,7 +405,15 @@ impl MenuPopup {
             items: items.into_iter().map(Some).collect(),
             sel: 0,
             filter: None,
+            second_key: None,
         }
+    }
+
+    /// Typing `c` while the filter is still empty runs the entry labelled `label`, so the key
+    /// that opened the menu, pressed twice, is a shortcut for it.
+    pub fn second_key(mut self, c: char, label: impl Into<String>) -> Self {
+        self.second_key = Some((c, label.into()));
+        self
     }
 
     /// Type-to-filter mode (used by the action palette). Accelerators are disabled.
@@ -466,6 +547,20 @@ impl Popup for MenuPopup {
     }
 
     fn handle_key(&mut self, key: KeyEvent, ctx: &Ctx) -> Action {
+        if let (Some((c, label)), Some(fi)) = (&self.second_key, &self.filter) {
+            let plain = !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+            if key.code == KeyCode::Char(*c) && plain && fi.is_empty() {
+                let idx = self
+                    .items
+                    .iter()
+                    .position(|it| it.as_ref().is_some_and(|it| it.label == *label));
+                if let Some(idx) = idx {
+                    return self.run(idx, ctx);
+                }
+            }
+        }
         let vis = self.visible();
         match key.code {
             KeyCode::Esc => return Action::ClosePopup,
@@ -603,6 +698,121 @@ impl Popup for MessagePopup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    fn ctx() -> (crate::git::testutil::TempDir, Ctx) {
+        let (d, repo) = crate::git::testutil::temp_repo();
+        (d, Ctx::new(repo, crate::config::Config::default()))
+    }
+
+    fn k(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    /// A paste dialog that records what was submitted.
+    fn paste_dialog() -> (TextAreaPopup, Rc<RefCell<Option<String>>>) {
+        let got = Rc::new(RefCell::new(None));
+        let out = got.clone();
+        let p = TextAreaPopup::new("t", "", move |v, _| {
+            *out.borrow_mut() = Some(v);
+            Action::None
+        })
+        .enter_submits();
+        (p, got)
+    }
+
+    fn typed(p: &mut TextAreaPopup, ctx: &Ctx, text: &str) {
+        for c in text.chars() {
+            std::thread::sleep(Duration::from_millis(20));
+            p.handle_key(k(KeyCode::Char(c)), ctx);
+        }
+    }
+
+    #[test]
+    fn typed_enter_submits_after_a_moment() {
+        let (_d, ctx) = ctx();
+        let (mut p, got) = paste_dialog();
+        typed(&mut p, &ctx, "ab12");
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(p.handle_key(k(KeyCode::Enter), &ctx).is_none());
+        // Not at once: more pasted keys could still come.
+        assert!(p.poll(&ctx).is_none());
+        std::thread::sleep(ENTER_SETTLE + Duration::from_millis(10));
+        assert!(!p.poll(&ctx).is_none());
+        assert_eq!(got.borrow().as_deref().map(str::trim), Some("ab12"));
+    }
+
+    #[test]
+    fn pasted_lines_keep_their_line_breaks() {
+        let (_d, ctx) = ctx();
+        let (mut p, got) = paste_dialog();
+        std::thread::sleep(Duration::from_millis(20));
+        // A paste arrives as one burst of keys, line breaks as Enter.
+        for c in "aaa\nbbb\nccc\n".chars() {
+            let code = if c == '\n' {
+                KeyCode::Enter
+            } else {
+                KeyCode::Char(c)
+            };
+            p.handle_key(k(code), &ctx);
+        }
+        std::thread::sleep(ENTER_SETTLE + Duration::from_millis(10));
+        assert!(p.poll(&ctx).is_none(), "a paste does not submit");
+        assert!(got.borrow().is_none());
+        // An Enter that starts a burst (the first key of a paste is a line break).
+        let (mut p, got) = paste_dialog();
+        typed(&mut p, &ctx, "x");
+        std::thread::sleep(Duration::from_millis(20));
+        p.handle_key(k(KeyCode::Enter), &ctx);
+        p.handle_key(k(KeyCode::Char('y')), &ctx);
+        std::thread::sleep(ENTER_SETTLE + Duration::from_millis(10));
+        assert!(p.poll(&ctx).is_none());
+        assert_eq!(p.area.value(), "x\ny");
+        // Shift+Enter adds a line by hand; then Enter submits both lines.
+        p.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT), &ctx);
+        typed(&mut p, &ctx, "z");
+        std::thread::sleep(Duration::from_millis(20));
+        p.handle_key(k(KeyCode::Enter), &ctx);
+        std::thread::sleep(ENTER_SETTLE + Duration::from_millis(10));
+        assert!(!p.poll(&ctx).is_none());
+        assert_eq!(got.borrow().as_deref().map(str::trim), Some("x\ny\nz"));
+    }
+
+    #[test]
+    fn second_key_in_the_empty_palette_runs_its_entry() {
+        let (_d, ctx) = ctx();
+        let menu = || {
+            MenuPopup::new(
+                "Actions",
+                vec![
+                    MenuItem::new("Push…", "", |_| Action::Toast("push".into())),
+                    MenuItem::new("Cherry-pick commits…", "", |_| {
+                        Action::Toast("pick".into())
+                    }),
+                ],
+            )
+            .filterable()
+            .second_key(':', "Cherry-pick commits…")
+        };
+        let toast = |a: Action| match a {
+            Action::Batch(v) => v.into_iter().find_map(|a| match a {
+                Action::Toast(t) => Some(t),
+                _ => None,
+            }),
+            _ => None,
+        };
+        let mut m = menu();
+        assert_eq!(
+            toast(m.handle_key(k(KeyCode::Char(':')), &ctx)).as_deref(),
+            Some("pick")
+        );
+        // Once something is typed, `:` is just text.
+        let mut m = menu();
+        m.handle_key(k(KeyCode::Char('p')), &ctx);
+        assert!(m.handle_key(k(KeyCode::Char(':')), &ctx).is_none());
+    }
 
     #[test]
     fn ranking() {
