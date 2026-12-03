@@ -449,7 +449,7 @@ impl ChangesView {
             .skip(self.offset)
             .take(self.list_height)
             .map(|(i, r)| {
-                let line = self.row_line(r, width, t);
+                let line = self.row_line(r, width, ctx);
                 if i == self.sel {
                     line.patch_style(t.selected())
                 } else {
@@ -466,7 +466,8 @@ impl ChangesView {
         f.render_widget(Paragraph::new(lines), list);
     }
 
-    fn row_line(&self, r: &Row, width: usize, t: &Theme) -> Line<'static> {
+    fn row_line(&self, r: &Row, width: usize, ctx: &Ctx) -> Line<'static> {
+        let t = &ctx.theme;
         let indent = "  ".repeat(r.depth);
         let arrow = if r.collapsed { "▸ " } else { "▾ " };
         match &r.kind {
@@ -516,12 +517,17 @@ impl ChangesView {
                     return Line::raw("");
                 };
                 let marked = self.marked.contains(&e.path);
+                let compare = crate::ui::diff_view::compare::is_compare_mark(ctx, &e.path);
                 let (ind, ind_color) = stage_indicator(e, t);
                 let state = e.display_state();
                 let mut spans = vec![
                     Span::raw(indent),
                     Span::styled(
-                        if marked { "▪ " } else { "  " },
+                        match (marked, compare) {
+                            (true, _) => "▪ ",
+                            (_, true) => "⇄ ",
+                            _ => "  ",
+                        },
                         Style::default().fg(t.accent),
                     ),
                     Span::styled(format!("{ind} "), Style::default().fg(ind_color)),
@@ -1062,6 +1068,12 @@ impl ChangesView {
                 self.preview_key = None;
             }
             KeyCode::Char('v') => self.toggle_mark(),
+            KeyCode::Char('=') => {
+                return match self.selected_entry() {
+                    Some(e) => crate::ui::diff_view::compare::mark_or_compare(ctx, &e.path),
+                    None => Action::None,
+                };
+            }
             KeyCode::Char(' ') => return toggle_stage(ctx, &self.targets()),
             KeyCode::Char('a') => return stage_all(ctx),
             KeyCode::Char('A') => return unstage_all(ctx),
@@ -1727,6 +1739,7 @@ impl View for ChangesView {
             ("i", "add to .gitignore"),
             ("s / S", "shelve selection / stash all"),
             ("o", "open in editor"),
+            ("=", "mark for compare / compare with the marked file"),
             ("b / H / L", "blame / file history / local history"),
             ("x", "resolve conflict"),
             (". or m", "all actions for the selection"),

@@ -113,6 +113,15 @@ The last three need at least one commit on the current branch.
 
 ### Compare two files
 
+**With `=`:** in the Files or Changes tab, press `=` on a file. It is marked with `⇄` and stays
+marked while you move around, also in the other tab. Press `=` on a second file: the diff viewer
+opens with the marked file on the left and the second one on the right, with everything the
+viewer offers (side by side or unified, word highlighting, syntax colors, next/previous change).
+`=` on the marked file itself unmarks it. Any two files of the work tree can be compared,
+tracked or not, changed or not.
+
+**By path**, for files outside the repository:
+
 1. Press `:` and run **Compare two files…**.
 2. Enter the first file, then the second. A path can be relative to the repository root, absolute,
    or start with `~/`. Surrounding quotes are removed. If a path does not exist, the dialog stays

@@ -146,6 +146,7 @@ path so it keeps its new name.
 | `L` | History for lines (asks for a range) |
 | `r` | Show file at revision (asks for a revision) |
 | `w` | Compare with revision (asks for a revision) |
+| `=` | Mark the file for compare; on another file: diff of the marked file and this one |
 | `d` | Show local changes of the file, or of all changed files under the directory |
 | `l` | Local history of the file |
 | `o` | Open in editor |
@@ -174,6 +175,7 @@ click the preview to focus it.
 | Show history for lines… | `L` | Tracked files |
 | Show file at revision… | `r` | Tracked files |
 | Compare with revision… | `w` | Tracked files |
+| Mark for compare / Compare with *marked file* | `=` | Files |
 | Local history | `l` | Files |
 | Open in editor | `o` | Files |
 | Resolve conflict… | `x` | Conflicted files |

@@ -131,6 +131,7 @@ See [Changes and commit](changes-and-commit.md).
 | `t` | Flat list / directory tree |
 | `/` | Filter by path (`Enter` keep, `Esc` clear, `↑`/`↓` move while typing) |
 | `v` | Mark / unmark |
+| `=` | Mark the file for compare; on another file: diff of the marked file and this one |
 | `Space` | Stage, or unstage when everything selected is fully staged |
 | `a` | Stage all |
 | `A` | Unstage all |
@@ -620,6 +621,7 @@ See [Files, blame and history](files-blame-history.md).
 | `L` | History for lines (asks for a range) |
 | `r` | Show file at revision (asks for a revision) |
 | `w` | Compare with revision (asks for a revision) |
+| `=` | Mark the file for compare; on another file: diff of the marked file and this one |
 | `d` | Show local changes (file, or all changed files under the directory) |
 | `l` | Local history of the file |
 | `o` | Open in editor |

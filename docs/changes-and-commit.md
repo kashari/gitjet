@@ -284,6 +284,7 @@ wheel moves the selection (or scrolls the preview when it has focus).
 | `t` | Flat list / directory tree |
 | `/` | Filter by path |
 | `v` | Mark / unmark |
+| `=` | Mark the file for compare; on another file: diff of the marked file and this one |
 | `Space` | Stage, or unstage when everything selected is fully staged |
 | `a` | Stage all |
 | `A` | Unstage all |

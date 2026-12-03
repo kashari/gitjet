@@ -186,6 +186,48 @@ fn second_file(left: PathBuf, initial: String, ctx: &Ctx) -> InputPopup {
     .prompt(format!("Compare {shown} with:\n{FILE_PROMPT}"))
 }
 
+/// `=` on a file: the first press marks it, the next press on another file opens the diff
+/// between the two (marked file on the left). Pressing it again on the marked file unmarks it.
+/// `path` is relative to the work tree or absolute.
+pub fn mark_or_compare(ctx: &Ctx, path: &str) -> Action {
+    let path = ctx.repo.path(path);
+    if !path.is_file() {
+        return Action::Toast(format!(
+            "{} is not a file in the work tree",
+            display_path(&ctx.repo, &path)
+        ));
+    }
+    let marked = ctx.compare_mark.borrow_mut().take();
+    match marked {
+        Some(left) if left == path => {
+            Action::Toast(format!("Unmarked {}", display_path(&ctx.repo, &left)))
+        }
+        Some(left) if left.is_file() => {
+            let title = format!(
+                "{} ↔ {}",
+                display_path(&ctx.repo, &left),
+                display_path(&ctx.repo, &path)
+            );
+            open(title, DiffSource::Files { left, right: path })
+        }
+        _ => {
+            let shown = display_path(&ctx.repo, &path);
+            *ctx.compare_mark.borrow_mut() = Some(path);
+            Action::Toast(format!(
+                "Marked {shown} for compare: press = on another file to see the diff"
+            ))
+        }
+    }
+}
+
+/// The file marked for compare, if `path` (relative to the work tree) is it.
+pub fn is_compare_mark(ctx: &Ctx, path: &str) -> bool {
+    ctx.compare_mark
+        .borrow()
+        .as_ref()
+        .is_some_and(|m| *m == ctx.repo.path(path))
+}
+
 /// All local changes (staged, unstaged and untracked) against HEAD.
 pub fn show_local_changes(ctx: &Ctx) -> Action {
     match changed_paths(&ctx.repo) {
@@ -234,6 +276,54 @@ mod tests {
 
     fn ctx_with(repo: crate::git::Repo) -> Ctx {
         Ctx::new(repo, Config::default())
+    }
+
+    fn toast(a: &Action) -> String {
+        match a {
+            Action::Toast(t) => t.clone(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn equals_marks_a_file_then_compares_it_with_the_next() {
+        let (_d, repo) = temp_repo();
+        commit_files(
+            &repo,
+            &[("a.txt", "one\n"), ("dir/b.txt", "two\n")],
+            "files",
+        );
+        let ctx = ctx_with(repo);
+        let a = mark_or_compare(&ctx, "a.txt");
+        assert!(
+            toast(&a).starts_with("Marked a.txt for compare"),
+            "{}",
+            toast(&a)
+        );
+        assert!(is_compare_mark(&ctx, "a.txt"));
+        assert!(!is_compare_mark(&ctx, "dir/b.txt"));
+        // Same file again: unmarked.
+        assert_eq!(toast(&mark_or_compare(&ctx, "a.txt")), "Unmarked a.txt");
+        assert!(ctx.compare_mark.borrow().is_none());
+        // Mark, then another file: the diff of the two, and the mark is gone.
+        mark_or_compare(&ctx, "a.txt");
+        assert!(matches!(
+            mark_or_compare(&ctx, "dir/b.txt"),
+            Action::Popup(_)
+        ));
+        assert!(ctx.compare_mark.borrow().is_none());
+        // Directories and missing files are not marked.
+        assert!(toast(&mark_or_compare(&ctx, "dir")).contains("is not a file"));
+        assert!(toast(&mark_or_compare(&ctx, "gone.txt")).contains("is not a file"));
+        assert!(ctx.compare_mark.borrow().is_none());
+        // The two files really differ in the viewer's source.
+        let d = DiffSource::Files {
+            left: ctx.repo.path("a.txt"),
+            right: ctx.repo.path("dir/b.txt"),
+        }
+        .load(&ctx.repo, &Default::default())
+        .unwrap();
+        assert_eq!((d[0].added_count(), d[0].removed_count()), (1, 1));
     }
 
     #[test]

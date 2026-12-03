@@ -34,7 +34,7 @@ use crate::git::file_history::{is_binary, text_lines};
 use crate::git::status::FileState;
 use crate::git::Repo;
 use crate::ui::bg::Background;
-use crate::ui::diff_view::{self, DiffSource};
+use crate::ui::diff_view::{self, compare, DiffSource};
 use crate::ui::popups::{InputPopup, MenuItem, MenuPopup};
 use crate::ui::widgets::{panel, TextInput};
 use crate::ui::{KeyHelp, PaletteItem, View};
@@ -213,7 +213,7 @@ impl FilesView {
             .collect()
     }
 
-    fn menu(&self) -> Action {
+    fn menu(&self, ctx: &Ctx) -> Action {
         let Some(r) = self.selected().cloned() else {
             return Action::None;
         };
@@ -278,6 +278,19 @@ impl FilesView {
                 )
                 .enabled(!untracked),
             );
+            let compare = match ctx.compare_mark.borrow().as_ref() {
+                Some(_) if compare::is_compare_mark(ctx, &p) => "Unmark for compare".to_string(),
+                Some(m) => format!(
+                    "Compare with {}",
+                    truncate(&crate::git::compare::display_path(&ctx.repo, m), 40)
+                ),
+                None => "Mark for compare with another file".to_string(),
+            };
+            items.push(MenuItem::new(
+                compare,
+                "=",
+                with_path(&p, compare::mark_or_compare),
+            ));
             items.push(MenuItem::new(
                 "Local history",
                 "l",
@@ -564,6 +577,7 @@ impl FilesView {
                 crate::ui::views::local_history::open_for_path(ctx, &r.path)
             }
             KeyCode::Char('o') if !r.is_dir => open_in_editor(ctx, &r.path, None),
+            KeyCode::Char('=') if !r.is_dir => compare::mark_or_compare(ctx, &r.path),
             KeyCode::Char('L') if !r.is_dir && !untracked => ask_line_history(ctx, &r.path),
             KeyCode::Char('r') if !r.is_dir && !untracked => ask_file_at_revision(ctx, &r.path),
             KeyCode::Char('w') if !r.is_dir && !untracked => {
@@ -587,7 +601,7 @@ impl FilesView {
                 self.filter_focus = true;
                 Action::None
             }
-            KeyCode::Char('.') | KeyCode::Char('m') => self.menu(),
+            KeyCode::Char('.') | KeyCode::Char('m') => self.menu(ctx),
             _ => Action::None,
         }
     }
@@ -603,10 +617,17 @@ fn row_line(r: &Row, flat: bool, ctx: &Ctx) -> Line<'static> {
         } else {
             "▸ "
         }
+    } else if compare::is_compare_mark(ctx, &r.path) {
+        "⇄ "
     } else {
         "  "
     };
-    let mut spans = vec![Span::raw(indent), Span::styled(marker, t.dimmed())];
+    let marker_style = if r.is_dir {
+        t.dimmed()
+    } else {
+        Style::default().fg(t.accent).add_modifier(Modifier::BOLD)
+    };
+    let mut spans = vec![Span::raw(indent), Span::styled(marker, marker_style)];
     let color = r.state.map(|s| state_color(t, s)).unwrap_or(t.fg);
     if r.is_dir {
         let style = if r.changed > 0 {
@@ -816,6 +837,7 @@ impl View for FilesView {
             ("L", "history for lines"),
             ("r", "file at revision"),
             ("w", "compare with revision"),
+            ("=", "mark for compare / compare with the marked file"),
             ("d", "local changes"),
             ("b", "annotate"),
             ("E/C", "expand/collapse all"),
@@ -1344,6 +1366,6 @@ mod tests {
         v.refresh(&ctx).unwrap();
         assert!(v.rows.is_empty());
         assert!(v.handle_key(key(KeyCode::Enter), &ctx).is_none());
-        assert!(v.menu().is_none());
+        assert!(v.menu(&ctx).is_none());
     }
 }
