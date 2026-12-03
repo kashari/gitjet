@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-03
+
 ### Added
 
 - Compare two files with `=`: press it on a file in the Files or Changes tab to mark it (`⇄`),
@@ -415,7 +417,8 @@ Initial release.
 - Repository switcher for the parent repository, worktrees, submodules, nested and recent
   repositories; clone and init from inside the app.
 
-[Unreleased]: https://github.com/kashari/gitjet/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/kashari/gitjet/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/kashari/gitjet/releases/tag/v0.3.5
 [0.3.4]: https://github.com/kashari/gitjet/releases/tag/v0.3.4
 [0.3.3]: https://github.com/kashari/gitjet/releases/tag/v0.3.3
 [0.3.2]: https://github.com/kashari/gitjet/releases/tag/v0.3.2
